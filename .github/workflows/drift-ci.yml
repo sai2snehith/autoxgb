@@ -1,0 +1,42 @@
+name: Prediction drift regression and full Python suite
+on:
+  push:
+    branches: [ci/missing-prediction-drift]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: "1"
+      AUTOXGB_PROGRESS_BAR: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d69d5ad5bf102050478f88f4db410048b7aea309
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - name: Install locked dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = d69d5ad5bf102050478f88f4db410048b7aea309
+          uv sync --locked --all-extras
+      - name: Lint and format
+        run: |
+          uv run --no-sync ruff check src tests examples scripts
+          uv run --no-sync black --check src tests examples scripts
+      - name: Type check
+        run: uv run --no-sync mypy src
+      - name: Full suite
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          uv run --no-sync pytest -q | tee "$RUNNER_TEMP/results.txt"
+          tail -1 "$RUNNER_TEMP/results.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: CLI smoke test
+        run: |
+          uv run --no-sync autoxgb --version
+          uv run --no-sync autoxgb train examples/sample_classification.csv target --n-trials 2 --output /tmp/smoke
